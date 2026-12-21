@@ -1,0 +1,32 @@
+name: package release
+
+on:
+  push:
+
+permissions:
+  contents: write
+  issues: write
+  pull-requests: write
+  id-token: write
+
+jobs:
+  release:
+    if: github.ref_name == github.event.repository.default_branch
+    uses: JacobZyy/jt-cli/.github/workflows/npm-release.yml@v4.0.4
+
+  sync-npmmirror:
+    needs: release
+    if: github.ref_name == github.event.repository.default_branch && needs.release.result == 'success'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Sync published package to npmmirror
+        shell: bash
+        run: |
+          status=$(curl -sSL -o /dev/null -w '%{http_code}' https://registry.npmjs.org/@jacob-z/jacob-eslint-rules/latest)
+          case "$status" in
+            404) echo "Package not yet published to npm. Skipping npmmirror sync."; exit 0 ;;
+            200) curl -fsSL -X PUT https://registry-direct.npmmirror.com/@jacob-z/jacob-eslint-rules/sync ;;
+            *) echo "Unexpected npm registry response: HTTP $status" >&2; exit 1 ;;
+          esac
