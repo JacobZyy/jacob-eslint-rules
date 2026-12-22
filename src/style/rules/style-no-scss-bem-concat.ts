@@ -64,7 +64,16 @@ function expand(context: Rule.RuleContext, block: ParsedStyleBlock, rule: StyleR
   if (!/^\s*\}$/.test(tail))
     return
   const replacement = parent.nodes.length === 1 ? lifted : prefix + tail + gap + lifted
-  return (fixer: Rule.RuleFixer) => fixer.replaceTextRange(range, replacement)
+
+  // A formatter can move a brace across whitespace in separate edits. Reserve
+  // both margins so ESLint cannot apply just the other half of that move.
+  let [from, to] = range
+  while (from > block.start && /[ \t\r\n\f]/.test(text[from - 1]))
+    from--
+  while (to < block.end && /[ \t\r\n\f]/.test(text[to]))
+    to++
+  const preserved = text.slice(from, range[0]) + replacement + text.slice(range[1], to)
+  return (fixer: Rule.RuleFixer) => fixer.replaceTextRange([from, to], preserved)
 }
 
 export const ruleStyleNoScssBemConcat: Rule.RuleModule = {

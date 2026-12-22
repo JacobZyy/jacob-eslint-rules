@@ -1,4 +1,6 @@
+import type { Rule } from 'eslint'
 import { Linter } from 'eslint'
+import scss from 'postcss-scss'
 import { expect, it } from 'vitest'
 import * as vueParser from 'vue-eslint-parser'
 import { createStyleConfigs, plainParser, stylePlugin, styleRules } from '../../src/style'
@@ -92,6 +94,62 @@ it('lifts consecutive siblings in source order after declarations', () => {
   const code = '.product-card { color: red; &-title {} &__icon {} &--large {} }'
   expect(fix(code).output).toBe('.product-card { color: red; } .product-card-title {} .product-card__icon {} .product-card--large {}')
   expect(fix('.product-card { &-title {} &-icon {} }').output).toBe('.product-card-title {} .product-card-icon {}')
+})
+
+type Edit = [number, number, string]
+
+function formatter(input: string, edits: Edit[]): Rule.RuleModule {
+  return {
+    meta: { fixable: 'code', schema: [] },
+    create(context) {
+      return {
+        Program() {
+          if (context.sourceCode.text !== input)
+            return
+          for (const [start, end, value] of edits) {
+            context.report({
+              loc: context.sourceCode.getLocFromIndex(start),
+              message: 'Format SCSS',
+              fix: fixer => fixer.replaceTextRange([start, end], value),
+            })
+          }
+        },
+      }
+    },
+  }
+}
+
+const card = '.product-card { &-title { color: red; } }'
+const title = '.product-card-title { color: red; }'
+const other = '.other { color: blue; }\n'
+// Keep the last brace as the child's close, then restore the parent in a separate edit.
+const inner: Edit[] = [[15, 16, '\n  '], [25, 26, '\n    '], [37, 40, '\n  ']]
+
+it.each<[string, string, Edit[], string]>([
+  ['replace newline', `${card}\n`, [...inner, [41, 42, '\n}\n']], `${title}\n`],
+  ['insert after newline', `${card}\n`, [...inner, [42, 42, '}\n']], `${title}\n`],
+  ['trailing spaces', `${card}  \n`, [...inner, [44, 44, '}\n']], `${title}  \n`],
+  ['no newline', card, [...inner, [41, 41, '\n}\n']], title],
+  ['following rule', `${card}\n${other}`, [...inner, [42, 42, '}\n']], `${title}\n${other}`],
+  ['indentation', `  ${card}\n`, [[17, 18, '\n    '], [27, 28, '\n      '], [39, 42, '\n    '], [44, 44, '  }\n']], `  ${title}\n`],
+  ['multiline', '.product-card {\n  &-title { color: red; } }\n', [[27, 28, '\n    '], [39, 42, '\n  '], [44, 44, '}\n']], `${title}\n`],
+  ['siblings', '.product-card { &-title {} &-icon {} }\n', [[15, 16, '\n  '], [26, 27, '\n  '], [35, 37, ''], [39, 39, '}\n']], '.product-card-title {} .product-card-icon {}\n'],
+])('isolates BEM expansion from format/prettier edits (%s)', (_, input, edits, expected) => {
+  const filename = 'a.scss'
+  const format: Linter.Config = {
+    files: ['**/*.scss'],
+    plugins: { format: { rules: { prettier: formatter(input, edits) } } },
+    rules: { 'format/prettier': 'error' },
+  }
+  const base = config(filename, { 'jacob-style/style-require-prefixed-class': 'off' })
+  const formatted = new Linter().verifyAndFix(input, [{ files: format.files, languageOptions: { parser: plainParser } }, format], { filename })
+  expect(formatted.fixed).toBe(true)
+  expect(scss.parse(formatted.output).toString().replace(/\s/g, '')).toBe(input.replace(/\s/g, ''))
+
+  const result = new Linter().verifyAndFix(input, [...base, format], { filename, fix: true })
+  expect(() => scss.parse(result.output)).not.toThrow()
+  expect(result).toEqual({ fixed: true, messages: [], output: expected })
+  expect(fix(input).output).toBe(expected)
 })
 
 it('keeps same-element pseudo selectors inside the lifted rule', () => {
