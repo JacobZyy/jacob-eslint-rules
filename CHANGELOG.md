@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.2.2](https://github.com/JacobZyy/jacob-eslint-rules/compare/jacob-eslint-rules-v0.2.1...jacob-eslint-rules-v0.2.2) (2026-12-22)
+
+
+### Bug Fixes
+
+* **style:** prevent stray braces when formatting SCSS BEM expansions ([239c47d](https://github.com/JacobZyy/jacob-eslint-rules/commit/239c47df43adac41e21f0db2652fa21db5218c72))
+
 ## [0.2.1](https://github.com/JacobZyy/jacob-eslint-rules/compare/jacob-eslint-rules-v0.2.0...jacob-eslint-rules-v0.2.1) (2026-12-22)
 
 
