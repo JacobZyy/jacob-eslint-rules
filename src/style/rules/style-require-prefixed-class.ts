@@ -1,5 +1,5 @@
 import type { Rule } from 'eslint'
-import { isExternal, selectorLoc, stringList, visitSelectors } from '../selectors'
+import { hasExternalAncestor, isExternal, selectorLoc, stringList, visitSelectors } from '../selectors'
 
 export const ruleStyleRequirePrefixedClass: Rule.RuleModule = {
   meta: {
@@ -11,6 +11,8 @@ export const ruleStyleRequirePrefixedClass: Rule.RuleModule = {
     const { ignoreClasses = [], ignorePatterns = [] }: { ignoreClasses?: string[], ignorePatterns?: string[] } = context.options[0] ?? {}
     const patterns = ignorePatterns.map(pattern => new RegExp(pattern))
     return visitSelectors(context, (rule, block, ast) => {
+      if (hasExternalAncestor(rule))
+        return
       ast.walkClasses((node) => {
         const name = node.value
         if (isExternal(node) || /^(?:is|has)-.+/.test(name) || /^[a-z][a-z0-9]*(?:-[a-z0-9]+)+$/.test(name))

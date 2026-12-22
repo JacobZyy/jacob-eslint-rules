@@ -1,5 +1,5 @@
 import type { Rule } from 'eslint'
-import { isExternal, visitSelectors } from '../selectors'
+import { hasExternalAncestor, isExternal, visitSelectors } from '../selectors'
 
 export const ruleStyleFlatSelector: Rule.RuleModule = {
   meta: {
@@ -13,6 +13,8 @@ export const ruleStyleFlatSelector: Rule.RuleModule = {
   create(context) {
     const maxDepth = context.options[0]?.maxDepth ?? 1
     return visitSelectors(context, (rule, block, ast, depth) => {
+      if (hasExternalAncestor(rule, true))
+        return
       if (depth > maxDepth) {
         context.report({ loc: block.getLoc(rule), messageId: 'depth', data: { maxDepth } })
         return

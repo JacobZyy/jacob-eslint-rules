@@ -43,9 +43,39 @@ export function visitSelectors(context: Rule.RuleContext, visit: (rule: StyleRul
   }
 }
 
+function isExternalPseudo(value: string, slotted: boolean) {
+  return [':deep', '::v-deep', ':global'].includes(value) || (slotted && value === ':slotted')
+}
+
+function isDeepBoundary(node: selectorParser.Node) {
+  return (node.type === 'combinator' && ['>>>', '/deep/'].includes(node.value))
+    || (node.type === 'pseudo' && ['::v-deep', ':deep'].includes(node.value) && !node.nodes?.length)
+}
+
+export function hasExternalAncestor(rule: StyleRule, slotted = false) {
+  for (let parent = rule.parent; parent && parent.type !== 'root'; parent = parent.parent) {
+    if (parent.type !== 'rule')
+      continue
+    let external = false
+    parseSelector(parent)?.walk((node) => {
+      if (isDeepBoundary(node) || (node.type === 'pseudo' && isExternalPseudo(node.value, slotted))) {
+        external = true
+        return false
+      }
+    })
+    if (external)
+      return true
+  }
+  return false
+}
+
 export function isExternal(node: selectorParser.Node, slotted = false) {
+  for (let sibling: selectorParser.Node | undefined = node; sibling; sibling = sibling.prev()) {
+    if (isDeepBoundary(sibling))
+      return true
+  }
   for (let parent = node.parent; parent; parent = parent.parent) {
-    if (parent.type === 'pseudo' && ([':deep', '::v-deep', ':global', ':lang', ':dir', ':nth-child', ':nth-last-child', ':nth-of-type', ':nth-last-of-type'].includes(parent.value) || (slotted && parent.value === ':slotted')))
+    if (parent.type === 'pseudo' && (isExternalPseudo(parent.value, slotted) || [':lang', ':dir', ':nth-child', ':nth-last-child', ':nth-of-type', ':nth-last-of-type'].includes(parent.value)))
       return true
   }
   return false

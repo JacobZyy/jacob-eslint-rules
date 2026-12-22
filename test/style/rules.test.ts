@@ -34,6 +34,14 @@ it.each([':deep', '::v-deep', ':global'])('skips only the contents of %s', (pseu
   expect(lint(`.box${pseudo}(.row span) {}`).map(m => m.messageId)).toEqual(['prefix'])
 })
 
+it.each([':deep(.z-stepper)', '::v-deep', '::v-deep .z-stepper', ':global(.box)', '.product-card /deep/ .box', '.product-card >>> .box'])('skips descendants of %s', (selector) => {
+  expect(lint(`${selector} { .z-stepper__input { @media print { .row > span {} } } }`)).toEqual([])
+})
+
+it('keeps slotted class and tag checks and local compound state checks', () => {
+  expect(lint(':slotted(.product-card) { .row > span {} } .pickup-day.active {}').map(m => m.messageId)).toEqual(['prefix', 'bare', 'prefix'])
+})
+
 it('allows states, transparent conditions and keyframes', () => {
   expect(lint(`.product-card {
     @media print { @supports (display: grid) { @layer base { @container card {
@@ -80,11 +88,26 @@ it.each(['-title', '__title', '--active'])('lifts %s preserving comments and ord
 }` })
 })
 
+it('lifts consecutive siblings in source order after declarations', () => {
+  const code = '.product-card { color: red; &-title {} &__icon {} &--large {} }'
+  expect(fix(code).output).toBe('.product-card { color: red; } .product-card-title {} .product-card__icon {} .product-card--large {}')
+  expect(fix('.product-card { &-title {} &-icon {} }').output).toBe('.product-card-title {} .product-card-icon {}')
+})
+
+it('keeps same-element pseudo selectors inside the lifted rule', () => {
+  const states = '&:after, &:before { color: red } &:hover, &:focus, &::after {}'
+  expect(fix(`.custom-stepper { &--disabled { ${states} } }`).output).toBe(`.custom-stepper--disabled { ${states} }`)
+})
+
 it.each([
   '.product-card, .other-card { &-title {} }',
   '.product-card { &-title, &-icon {} }',
   '.product-card { &-title {} color: red; }',
-  '.product-card { &-title { &:hover {} } }',
+  '.product-card { &-title {} color: red; &-icon {} }',
+  '.product-card { &-title {} &:hover {} &-icon {} }',
+  '.product-card { &-title { &:hover, & .icon {} } &-icon {} }',
+  '.product-card { &-title { &:hover { content: &; } } }',
+  '.product-card { &-title { @include colors; } &-icon {} }',
   '.product-card { &-#{$name} {} }',
   '.product-#{$type} { &-title {} }',
   '.product-card { @include colors; &-title {} }',

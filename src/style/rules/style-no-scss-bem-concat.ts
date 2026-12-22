@@ -3,23 +3,44 @@ import type { Rule as StyleRule } from 'postcss'
 import type { ParsedStyleBlock } from '../parser'
 import { isExternal, selectorLoc, visitSelectors } from '../selectors'
 
+function safeNestingCount(parent: StyleRule) {
+  let count = 0
+  for (const child of parent.nodes) {
+    if (child.type === 'comment' || (child.type === 'decl' && !count))
+      continue
+    if (child.type !== 'rule' || !/^&(?:-|__)[\w-]+$/.test(child.selector))
+      return
+    count++
+    for (const state of child.nodes) {
+      if (state.type === 'decl' || state.type === 'comment')
+        continue
+      if (state.type !== 'rule' || !state.selectors.every(selector => /^&::?[\w-]+$/.test(selector))
+        || state.nodes.some(node => node.type !== 'decl' && node.type !== 'comment')) {
+        return
+      }
+      count += state.selectors.length
+    }
+  }
+  return count
+}
+
 function expand(context: Rule.RuleContext, block: ParsedStyleBlock, rule: StyleRule) {
   const parent = rule.parent
+  // Lift the last sibling first so each ESLint pass preserves source order.
   if (parent?.type !== 'rule' || parent.parent?.type !== 'root' || parent.last !== rule)
     return
-  if (!/^\.[a-z_][\w-]*$/i.test(parent.selector) || !/^&(?:-|__)[\w-]+$/.test(rule.selector))
+  if (!/^\.[a-z_][\w-]*$/i.test(parent.selector))
     return
-  if (parent.nodes.some(node => node !== rule && node.type !== 'decl' && node.type !== 'comment')
-    || rule.nodes.some(node => node.type !== 'decl' && node.type !== 'comment')) {
+  const count = safeNestingCount(parent)
+  if (!count)
     return
-  }
 
   const text = context.sourceCode.text
   const range = block.getRange(parent)
   const [start, end] = block.getRange(rule)
   const raw = text.slice(...range)
   // Moving Sass expressions or changing indentation inside strings can change their values.
-  if (/[$@]|#\{|\\\r?\n/.test(raw) || raw.split('&').length !== 2
+  if (/[$@]|#\{|\\\r?\n/.test(raw) || raw.split('&').length !== count + 1
     || !text.startsWith(parent.selector, range[0]) || !text.startsWith(rule.selector, start)) {
     return
   }

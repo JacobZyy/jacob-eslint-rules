@@ -1,5 +1,5 @@
 import type { Rule } from 'eslint'
-import { isExternal, selectorLoc, stringList, visitSelectors } from '../selectors'
+import { hasExternalAncestor, isExternal, selectorLoc, stringList, visitSelectors } from '../selectors'
 
 export const ruleStyleNoBareTagSelector: Rule.RuleModule = {
   meta: {
@@ -11,6 +11,8 @@ export const ruleStyleNoBareTagSelector: Rule.RuleModule = {
     const tags: string[] = context.options[0]?.ignoreTags ?? ['html', 'body']
     const ignored = new Set(tags.map(tag => tag.toLowerCase()))
     return visitSelectors(context, (rule, block, ast) => {
+      if (hasExternalAncestor(rule))
+        return
       ast.walkTags((node) => {
         if (isExternal(node) || !/^[a-z][\w-]*$/i.test(node.value) || ignored.has(node.value.toLowerCase()))
           return
