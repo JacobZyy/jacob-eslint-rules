@@ -81,3 +81,44 @@ fixable 表示可通过 `eslint --fix` 修复安全场景。suggestions 需手�
 | AI-Hook | no-ternary-undefined-branch | 检查判空三元与普通三元的 undefined 分支，普通条件豁免对象属性、数组元素及类型收窄 | 否 | 否 |
 | AI-Hook | no-double-type-assertion | 禁止经 unknown 或 any 双重断言 | 否 | 否 |
 | AI-Hook | no-redundant-falsy-fallback | 移除过滤假值前数组元素的冗余兜底 | 否 | 是 |
+
+## `@jacob-z/jacob-eslint-rules/style`
+
+样式子入口独立加载 PostCSS。主入口和 Vue 入口无需引入样式规则。以下 Flat Config 为 CSS、Less 和 SCSS 启用四条规则，默认级别为 error。检查 Vue 单文件组件时，请安装 `vue-eslint-parser`，并保留项目现有的 Vue 脚本解析配置。
+
+```js
+import { createStyleConfigs } from '@jacob-z/jacob-eslint-rules/style'
+import * as vueParser from 'vue-eslint-parser'
+
+const [styles] = createStyleConfigs({
+  rules: {
+    'jacob-style/style-flat-selector': ['error', { maxDepth: 1 }],
+    'jacob-style/style-require-prefixed-class': ['error', {
+      ignoreClasses: ['legacy'],
+      ignorePatterns: ['^vendor-'],
+    }],
+    'jacob-style/style-no-bare-tag-selector': ['error', { ignoreTags: ['html', 'body'] }],
+  },
+})
+
+export default [
+  styles,
+  {
+    files: ['**/*.vue'],
+    languageOptions: { parser: vueParser },
+    plugins: styles.plugins,
+    rules: styles.rules,
+  },
+]
+```
+
+`createStyleConfigs({ files, rules })` 返回配置数组，默认给 `**/*.{c,le,sc}ss` 指定 `plainParser`。Vue 配置只复用插件和规则，可检查多个内联 `<style>` 块。也可以直接导入 `stylePlugin`、`styleRules` 或下列单条规则。
+
+| 规则与具名导出 | 检查范围 |
+| --- | --- |
+| `style-no-scss-bem-concat` · `ruleStyleNoScssBemConcat` | SCSS 中将 `&-title`、`&__title`、`&--active` 写成可直接搜索的完整类名。允许 `&:hover`、`&::before`、`&.is-active`、`&[disabled]` 和 `&:deep(...)`。 |
+| `style-flat-selector` · `ruleStyleFlatSelector` | 禁止后代、子元素和兄弟链，包括隐式后代嵌套。默认 `maxDepth: 1` 允许一层同元素状态嵌套，设为 0 可禁止嵌套。条件 at-rule 不计深度，跳过 `:slotted(...)` 内部。 |
+| `style-require-prefixed-class` · `ruleStyleRequirePrefixedClass` | 使用至少两词的 kebab-case，如 `.product-card`、`.filter-bar-row`。避免 `.title`、camelCase 和 snake_case。豁免 `.is-*`、`.has-*`。可配置不带点的类名和正则表达式字符串。模板中的 Tailwind/UnoCSS 工具类及 `@apply` 不参与检查。 |
+| `style-no-bare-tag-selector` · `ruleStyleNoBareTagSelector` | 用组件类代替 `div`、`.product-card img`、`ul li` 中的裸标签。`ignoreTags` 替换默认的 `['html', 'body']`。 |
+
+规则跳过关键帧和 `:deep(...)`、`::v-deep(...)`、`:global(...)` 内部选择器。仅拼接规则支持 `--fix`。例如 `.product-card { &-title { color: red } }` 可展开为 `.product-card-title { color: red }`。自动提升仅适用于顶层单类父规则末尾的简单叶规则，遇到选择器列表、插值、指令或后续声明时请手动重构。展开会保留原有的 `__` 和 `--`，如仍有命名提示，请同步修改模板和样式中的类名。
