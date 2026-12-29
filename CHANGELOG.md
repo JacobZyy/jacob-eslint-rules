@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.0](https://github.com/JacobZyy/jacob-eslint-rules/compare/jacob-eslint-rules-v0.2.2...jacob-eslint-rules-v0.3.0) (2026-12-29)
+
+
+### Features
+
+* **style:** enforce selector budgets and check local !important declarations ([3e4e4c6](https://github.com/JacobZyy/jacob-eslint-rules/commit/3e4e4c61528486bb6261ea6c4e0cda9eed382356))
+
 ## [0.2.2](https://github.com/JacobZyy/jacob-eslint-rules/compare/jacob-eslint-rules-v0.2.1...jacob-eslint-rules-v0.2.2) (2026-12-22)
 
 
