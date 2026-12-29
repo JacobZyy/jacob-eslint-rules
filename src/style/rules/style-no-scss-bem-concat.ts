@@ -1,7 +1,7 @@
 import type { Rule } from 'eslint'
 import type { Rule as StyleRule } from 'postcss'
 import type { ParsedStyleBlock } from '../parser'
-import { isExternal, selectorLoc, visitSelectors } from '../selectors'
+import { hasExternalAncestor, isExternal, selectorLoc, visitSelectors } from '../selectors'
 
 function safeNestingCount(parent: StyleRule) {
   let count = 0
@@ -85,7 +85,7 @@ export const ruleStyleNoScssBemConcat: Rule.RuleModule = {
   },
   create(context) {
     return visitSelectors(context, (rule, block, ast) => {
-      if (block.lang !== 'scss')
+      if (block.lang !== 'scss' || hasExternalAncestor(rule))
         return
       const selector = rule.raws.selector?.raw ?? rule.selector
       ast.walkNesting((node) => {

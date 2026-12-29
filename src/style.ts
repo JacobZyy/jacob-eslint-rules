@@ -3,17 +3,29 @@ import { name, version } from '../package.json'
 import { plainParser } from './style/parser'
 import { ruleStyleFlatSelector } from './style/rules/style-flat-selector'
 import { ruleStyleNoBareTagSelector } from './style/rules/style-no-bare-tag-selector'
+import { ruleStyleNoImportant } from './style/rules/style-no-important'
 import { ruleStyleNoScssBemConcat } from './style/rules/style-no-scss-bem-concat'
 import { ruleStyleRequirePrefixedClass } from './style/rules/style-require-prefixed-class'
+import { ruleStyleSelectorBudget } from './style/rules/style-selector-budget'
 
 export { getParsedStyleBlocks } from './style/parser'
-export { plainParser, ruleStyleFlatSelector, ruleStyleNoBareTagSelector, ruleStyleNoScssBemConcat, ruleStyleRequirePrefixedClass }
+export {
+  plainParser,
+  ruleStyleFlatSelector,
+  ruleStyleNoBareTagSelector,
+  ruleStyleNoImportant,
+  ruleStyleNoScssBemConcat,
+  ruleStyleRequirePrefixedClass,
+  ruleStyleSelectorBudget,
+}
 
 export const styleRules = {
   'style-no-scss-bem-concat': ruleStyleNoScssBemConcat,
   'style-flat-selector': ruleStyleFlatSelector,
   'style-require-prefixed-class': ruleStyleRequirePrefixedClass,
   'style-no-bare-tag-selector': ruleStyleNoBareTagSelector,
+  'style-selector-budget': ruleStyleSelectorBudget,
+  'style-no-important': ruleStyleNoImportant,
 }
 
 export const stylePlugin = { meta: { name: `${name}/style`, version }, rules: styleRules }

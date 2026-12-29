@@ -2,28 +2,41 @@ import type { Rule } from 'eslint'
 import { Linter } from 'eslint'
 import scss from 'postcss-scss'
 import { expect, it } from 'vitest'
-import * as vueParser from 'vue-eslint-parser'
-import { createStyleConfigs, plainParser, stylePlugin, styleRules } from '../../src/style'
-
-function config(filename: string, rules?: Linter.RulesRecord) {
-  const [base] = createStyleConfigs({ rules })
-  return filename.endsWith('.vue')
-    ? [{ ...base, files: ['**/*.vue'], languageOptions: { parser: vueParser } }]
-    : [base]
-}
-
-function lint(code: string, filename = 'a.scss', rules?: Linter.RulesRecord) {
-  return new Linter().verify(code, config(filename, rules), { filename })
-}
+import {
+  createStyleConfigs,
+  plainParser,
+  ruleStyleFlatSelector,
+  ruleStyleNoBareTagSelector,
+  ruleStyleNoImportant,
+  ruleStyleNoScssBemConcat,
+  ruleStyleRequirePrefixedClass,
+  ruleStyleSelectorBudget,
+  stylePlugin,
+  styleRules,
+} from '../../src/style'
+import { config, lint } from './lint'
 
 function fix(code: string, filename = 'a.scss') {
   return new Linter().verifyAndFix(code, config(filename), { filename })
 }
 
-it('registers four problem rules with the plain parser', () => {
+it('registers all six named rules with the plain parser and enables them by default', () => {
+  const [styles] = createStyleConfigs()
   expect(stylePlugin.rules).toBe(styleRules)
-  expect(Object.values(styleRules).map(rule => rule.meta?.type)).toEqual(Array.from({ length: 4 }).fill('problem'))
-  expect(createStyleConfigs()[0].languageOptions?.parser).toBe(plainParser)
+  expect(styleRules).toEqual({
+    'style-no-scss-bem-concat': ruleStyleNoScssBemConcat,
+    'style-flat-selector': ruleStyleFlatSelector,
+    'style-require-prefixed-class': ruleStyleRequirePrefixedClass,
+    'style-no-bare-tag-selector': ruleStyleNoBareTagSelector,
+    'style-selector-budget': ruleStyleSelectorBudget,
+    'style-no-important': ruleStyleNoImportant,
+  })
+  for (const [name, rule] of Object.entries(styleRules)) {
+    expect(rule.meta?.type).toBe('problem')
+    expect(styles.rules?.[`jacob-style/${name}`]).toBe('error')
+  }
+  expect(styles.languageOptions?.parser).toBe(plainParser)
+  expect(styles.plugins?.['jacob-style']).toBe(stylePlugin)
 })
 
 it.each(['css', 'scss', 'less'])('checks standalone %s', (ext) => {
@@ -31,9 +44,69 @@ it.each(['css', 'scss', 'less'])('checks standalone %s', (ext) => {
   expect(lint('.product-card-item.is-active:hover, .has-icon { @apply flex text-sm; } html, body {}', `x.${ext}`)).toEqual([])
 })
 
-it.each([':deep', '::v-deep', ':global'])('skips only the contents of %s', (pseudo) => {
+it.each([':deep', '::v-deep'])('skips only the contents of %s', (pseudo) => {
   expect(lint(`.product-card${pseudo}(.box > div) {}`)).toEqual([])
   expect(lint(`.box${pseudo}(.row span) {}`).map(m => m.messageId)).toEqual(['prefix'])
+})
+
+it('reports a scoped :global and only checks class names outside its arguments', () => {
+  expect(lint(':global(.box > div) {}')).toEqual([])
+  expect(lint('.product-card:global(.box > div) {}').map(m => m.messageId)).toEqual(['scopedGlobal'])
+  expect(lint('.box:global(.row span) {}').map(m => m.messageId)).toEqual(['prefix', 'scopedGlobal'])
+})
+
+it.each([
+  ':deep(.z-popup) .z-popup__body',
+  ':deep(.z-popup) > .z-popup__body',
+  ':deep() .bar span',
+  ':deep .bar span',
+  '::v-deep(.box) :is(.bar, span)',
+  '::v-deep() .bar span',
+  '::v-deep .bar span',
+  '.product-card >>> .bar span',
+  '.product-card /deep/ .bar span',
+])('skips the rest of the selector after a deep boundary in %s', (selector) => {
+  expect(lint(`${selector} {}`)).toEqual([])
+})
+
+it('keeps checking siblings of :global and independent selectors after :deep', () => {
+  for (const selector of [':global(.box) .row > span', ':deep(.box) .bar, .row > span'])
+    expect(lint(`${selector} {}`).map(m => m.messageId)).toEqual(['chain', 'prefix', 'bare'])
+})
+
+it.each([
+  '.model-popup :deep(.z-popup) .z-popup__body {}',
+  '.model-popup > :deep(.z-popup) .z-popup__body {}',
+  '.model-popup { :deep(.z-popup) .z-popup__body {} }',
+  '.model-popup { &.is-disabled { :deep(.icon) {} } }',
+  '.model-popup { &.is-disabled { & > ::v-deep(.icon) {} } }',
+])('allows a single local container before a deep boundary in %s', (code) => {
+  expect(lint(code)).toEqual([])
+})
+
+it('checks local chains and state weight before a boundary', () => {
+  expect(lint('.product-card .card-title > :deep(.icon) {}').map(m => m.messageId)).toEqual(['chain'])
+  expect(lint('.product-card { :deep(.box), .card-title {} }').map(m => m.messageId)).toEqual(['chain'])
+  expect(lint('.product-card { &:hover { &.is-open:deep(.icon) {} } }')).toEqual([])
+  expect(lint('.product-card { &:hover { &.is-open:focus:deep(.icon) {} } }').map(m => m.messageId)).toEqual(['specificity'])
+  expect(lint('.product-card:has(.card-body .card-title) {}')).toEqual([])
+})
+
+it.each([
+  ':deep(.z-card) { &__header {} }',
+  ':deep(.foo) { .bar { &--disabled {} } }',
+  '::v-deep(.foo) { @media print { &-item {} } }',
+  '.product-card { :deep(.z-popup) { &__body {} } }',
+  '.product-card >>> .z-popup { &__body {} }',
+  '.product-card /deep/ .z-popup { &__body {} }',
+  '.product-card { :deep(.z-popup) &__body {} }',
+])('leaves external BEM suffixes untouched in %s', (code) => {
+  expect(fix(code)).toEqual({ fixed: false, messages: [], output: code })
+})
+
+it('preserves local BEM, class and tag checks in a mixed parent list', () => {
+  const code = ':deep(.vendor), .product-card { &__header {} &:hover { .label {} span {} } }'
+  expect(lint(code).map(m => m.messageId)).toEqual(['concat', 'prefix', 'bare'])
 })
 
 it.each([':deep(.z-stepper)', '::v-deep', '::v-deep .z-stepper', ':global(.box)', '.product-card /deep/ .box', '.product-card >>> .box'])('skips descendants of %s', (selector) => {
@@ -55,12 +128,11 @@ it('allows states, transparent conditions and keyframes', () => {
   @-webkit-keyframes spin { from {} to {} }`)).toEqual([])
 })
 
-it('limits state depth independently of chains', () => {
+it.each([0, 1, 2])('accepts deprecated maxDepth %i without limiting states or allowing static nesting', (maxDepth) => {
   const code = '.product-card { &:hover { @media print { &::before {} } } }'
-  expect(lint(code).map(m => m.messageId)).toEqual(['depth'])
-  expect(lint(code, 'x.scss', { 'jacob-style/style-flat-selector': ['error', { maxDepth: 2 }] })).toEqual([])
-  for (const selector of ['.product-title', '& .product-title', '& > .product-title', '& ~ .product-title', '& + .product-title'])
-    expect(lint(`.product-card { ${selector} {} }`).map(m => m.messageId)).toEqual(['chain'])
+  const rules: Linter.RulesRecord = { 'jacob-style/style-flat-selector': ['error', { maxDepth }] }
+  expect(lint(code, 'x.scss', rules)).toEqual([])
+  expect(lint('.product-card { .product-title {} }', 'x.scss', rules).map(m => m.messageId)).toEqual(['chain'])
 })
 
 it('checks class spelling and supports exact, regex and tag exceptions', () => {

@@ -84,18 +84,25 @@ fixable 表示可通过 `eslint --fix` 修复安全场景。suggestions 需手�
 
 ## `@jacob-z/jacob-eslint-rules/style`
 
-样式子入口独立加载 PostCSS。主入口和 Vue 入口无需引入样式规则。以下 Flat Config 为 CSS、Less 和 SCSS 启用四条规则，默认级别为 error。检查 Vue 单文件组件时，请安装 `vue-eslint-parser`，并保留项目现有的 Vue 脚本解析配置。
+样式子入口独立加载 PostCSS。主入口和 Vue 入口无需引入样式规则。`createStyleConfigs()` 默认对 CSS、Less 和 SCSS 启用六条规则，级别均为 `error`。检查 Vue 单文件组件时，请安装 `vue-eslint-parser`，并保留项目现有的 Vue 脚本解析配置。
 
 ```js
 import { createStyleConfigs } from '@jacob-z/jacob-eslint-rules/style'
 import * as vueParser from 'vue-eslint-parser'
 
+const ignorePatterns = ['^vendor-']
 const [styles] = createStyleConfigs({
   rules: {
-    'jacob-style/style-flat-selector': ['error', { maxDepth: 1 }],
+    'jacob-style/style-selector-budget': ['error', {
+      maxSegments: 2,
+      maxSpecificity: [0, 3, 0],
+      ignorePatterns,
+    }],
+    'jacob-style/style-flat-selector': ['error', { ignorePatterns }],
+    'jacob-style/style-no-important': ['error', { ignorePatterns }],
     'jacob-style/style-require-prefixed-class': ['error', {
       ignoreClasses: ['legacy'],
-      ignorePatterns: ['^vendor-'],
+      ignorePatterns,
     }],
     'jacob-style/style-no-bare-tag-selector': ['error', { ignoreTags: ['html', 'body'] }],
   },
@@ -112,13 +119,50 @@ export default [
 ]
 ```
 
-`createStyleConfigs({ files, rules })` 返回配置数组，默认给 `**/*.{c,le,sc}ss` 指定 `plainParser`。Vue 配置只复用插件和规则，可检查多个内联 `<style>` 块。也可以直接导入 `stylePlugin`、`styleRules` 或下列单条规则。
+`createStyleConfigs({ files, rules })` 返回配置数组。`files` 默认是 `['**/*.{c,le,sc}ss']`，`rules` 可覆盖单条规则的级别和选项。独立样式文件使用 `plainParser`。Vue 配置只复用插件和规则，可以检查同一文件中的多个 CSS、PCSS、SCSS 或 Less 内联 `<style>` 块。子入口也导出 `stylePlugin`、`styleRules`、`getParsedStyleBlocks`、`plainParser` 和下列单条规则。
 
-| 规则与具名导出 | 检查范围 |
+| 规则与具名导出 | 检查范围和配置 |
 | --- | --- |
-| `style-no-scss-bem-concat` · `ruleStyleNoScssBemConcat` | SCSS 中将 `&-title`、`&__title`、`&--active` 写成可直接搜索的完整类名。允许 `&:hover`、`&::before`、`&.is-active`、`&[disabled]` 和 `&:deep(...)`。 |
-| `style-flat-selector` · `ruleStyleFlatSelector` | 禁止后代、子元素和兄弟链，包括隐式后代嵌套。默认 `maxDepth: 1` 允许一层同元素状态嵌套，设为 0 可禁止嵌套。条件 at-rule 不计深度，跳过 `:slotted(...)` 内部。 |
-| `style-require-prefixed-class` · `ruleStyleRequirePrefixedClass` | 使用至少两词的 kebab-case，如 `.product-card`、`.filter-bar-row`。避免 `.title`、camelCase 和 snake_case。豁免 `.is-*`、`.has-*`。可配置不带点的类名和正则表达式字符串。模板中的 Tailwind/UnoCSS 工具类及 `@apply` 不参与检查。 |
+| `style-selector-budget` · `ruleStyleSelectorBudget` | 限制展开后的本地段数和权重，禁止在本地容器内使用 `:global(...)`。默认 `maxSegments: 2`、`maxSpecificity: [0, 3, 0]`，支持 `ignorePatterns`。 |
+| `style-flat-selector` · `ruleStyleFlatSelector` | 仅提示两段之间用空格或 `>` 连接，且父段无状态修饰的静态父子选择器。支持 `ignorePatterns`。旧选项 `maxDepth` 已弃用，仍接受非负整数，不再按源码嵌套层数报错。 |
+| `style-no-important` · `ruleStyleNoImportant` | 逐条检查本地声明中的 `!important`，支持 `ignorePatterns`。字符串和注释中的同名文本不触发。 |
+| `style-no-scss-bem-concat` · `ruleStyleNoScssBemConcat` | SCSS 中将 `&-title`、`&__title`、`&--active` 写成可直接搜索的完整类名。允许同元素状态和 `&:deep(...)`。无配置项。 |
+| `style-require-prefixed-class` · `ruleStyleRequirePrefixedClass` | 使用至少两词的 kebab-case，如 `.product-card`、`.filter-bar-row`。豁免 `.is-*`、`.has-*`。`ignoreClasses`（默认 `[]`）按不带点的类名精确匹配，也支持 `ignorePatterns`。模板工具类及 `@apply` 不参与检查。 |
 | `style-no-bare-tag-selector` · `ruleStyleNoBareTagSelector` | 用组件类代替 `div`、`.product-card img`、`ul li` 中的裸标签。`ignoreTags` 替换默认的 `['html', 'body']`。 |
 
-规则跳过关键帧和 `:deep(...)`、`::v-deep(...)`、`:global(...)` 内部选择器。仅拼接规则支持 `--fix`。例如 `.product-card { &-title { color: red } }` 可展开为 `.product-card-title { color: red }`。自动提升仅适用于顶层单类父规则末尾的简单叶规则，遇到选择器列表、插值、指令或后续声明时请手动重构。展开会保留原有的 `__` 和 `--`，如仍有命名提示，请同步修改模板和样式中的类名。
+### 如何计算两项预算
+
+先展开嵌套的 `&`、隐式后代和逗号列表，再逐个选择器检查。`@media`、`@supports` 等条件不增加段数。超预算或容器内使用 `:global(...)` 时，由 `style-selector-budget` 报告，`style-flat-selector` 不重复提示同一分支。
+
+- **段数**按后代空格、`>`、`+`、`~` 分隔。`.product-card.is-active .card-title::before` 有两段。`.product-card .card-body .card-title` 有三段，超过默认上限。单层兄弟选择器允许使用。
+- **权重**用 `[a, b, c]` 表示。分别比较 ID 数 `a` 和类、属性、伪类的权重 `b`。默认禁止 `#id`，允许最多 3 个单位的类权重。第三项 `c` 记录标签和伪元素，不设上限。`::before`、`::after` 不占类预算，所以 `.product-card.is-active .card-title::before` 的权重 `[0, 3, 1]` 可以通过。
+- `:where(...)` 权重为零。`:is(...)`、`:not(...)`、`:has(...)` 各取参数中权重最高的分支，参数内的组合器不增加外层段数。
+
+### 推荐写法
+
+```scss
+// 普通子元素直接平铺，不写 .product-card .card-title 或 .product-card > .card-title
+.card-title { font-weight: 600; }
+
+.product-card {
+  &:hover { background: #eee; }
+  &[disabled] { cursor: default; }
+  &::before { content: ''; }
+
+  // 父状态控制子元素，等价于 .product-card.is-disabled .card-title
+  &.is-disabled {
+    .card-title { opacity: 0.5; }
+  }
+}
+
+// 覆写子组件根节点用同元素复合类，内部元素用单层穿透，避免 !important
+.submit-btn.zz-button { padding: 8px; }
+.model-popup > :deep(.z-popup__body) { padding: 0; }
+```
+
+### 穿透、豁免和自动修复
+
+- 所有规则跳过 `@keyframes` 及带厂商前缀的关键帧。遇到 `:deep(...)`、`::v-deep`、`>>>`、`/deep/` 时，仍检查左侧本地选择器，跳过穿透目标、右侧选择器及其嵌套块。穿透目标和顶层 `:global(...)` 内的声明豁免 `!important` 检查。请把全局样式放在顶层，`.model-popup :global(.button)` 和 `.model-popup { :global(.button) {} }` 都会报错。
+- `:slotted(...)` 只在计算预算和判断静态父子关系时作为边界。其类名、标签和 `!important` 仍参与检查。
+- `ignorePatterns` 默认是 `[]`，每条规则单独配置。正则表达式字符串匹配不带点的本地类名。预算、扁平和 `!important` 规则按展开后的分支豁免，命中父类名也有效。逗号列表中仍有未豁免的本地分支时，共用声明仍会检查。类名规则只豁免匹配的类名。
+- 仅 SCSS 拼接规则支持 `--fix`。例如 `.product-card { &-title { color: red } }` 可展开为 `.product-card-title { color: red }`。自动提升仅适用于顶层单类父规则末尾的简单规则，遇到选择器列表、插值、指令或后续声明时请手动重构。展开会保留原有的 `__` 和 `--`，如仍有命名提示，请同步修改模板和样式中的类名。

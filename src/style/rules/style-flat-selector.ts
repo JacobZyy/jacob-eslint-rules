@@ -1,31 +1,28 @@
 import type { Rule } from 'eslint'
-import { hasExternalAncestor, isExternal, visitSelectors } from '../selectors'
+import { visitLocalSelectors } from '../expand'
+import { stringList } from '../selectors'
+import { budgetIssue } from './style-selector-budget'
 
 export const ruleStyleFlatSelector: Rule.RuleModule = {
   meta: {
     type: 'problem',
-    schema: [{ type: 'object', properties: { maxDepth: { type: 'integer', minimum: 0 } }, additionalProperties: false }],
+    schema: [{
+      type: 'object',
+      properties: {
+        ignorePatterns: stringList,
+        maxDepth: { type: 'integer', minimum: 0, description: 'Deprecated. Retained for compatibility with 0.2.2.' },
+      },
+      additionalProperties: false,
+    }],
     messages: {
-      depth: '嵌套超过 {{maxDepth}} 层，请提取为独立的组件类选择器。',
-      chain: '请为目标元素添加独立类名，移除后代、子元素或兄弟选择器链，嵌套仅保留同元素状态。',
+      chain: '普通子元素请直接平铺为独立类名。父状态控制子元素时，推荐使用 SCSS 状态嵌套，如 .card { &.is-disabled { .card-title {} } }。覆写子组件根节点请用同元素复合类（如 .submit-btn.zz-button）或单层 :deep(...)，勿用 !important。',
     },
   },
   create(context) {
-    const maxDepth = context.options[0]?.maxDepth ?? 1
-    return visitSelectors(context, (rule, block, ast, depth) => {
-      if (hasExternalAncestor(rule, true))
-        return
-      if (depth > maxDepth) {
-        context.report({ loc: block.getLoc(rule), messageId: 'depth', data: { maxDepth } })
-        return
-      }
-      const implicit = depth > 0 && ast.nodes.some(selector => !selector.nodes.some(node => node.type === 'nesting'))
-      let chain = implicit
-      ast.walkCombinators((node) => {
-        if (!isExternal(node, true))
-          chain = true
-      })
-      if (chain)
+    return visitLocalSelectors(context, (rule, block, selectors) => {
+      const hasChain = selectors.some(selector => selector.isStaticParentChild
+        && selector.specificity[0] === 0 && !budgetIssue(selector, context.sourceCode))
+      if (hasChain)
         context.report({ loc: block.getLoc(rule), messageId: 'chain' })
     })
   },
